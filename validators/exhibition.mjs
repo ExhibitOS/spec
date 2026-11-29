@@ -27,6 +27,21 @@ const result=errors=>({valid:errors.length===0,errors:errors.slice(0,100)});
 const key=id=>id.toLowerCase();
 const pointer=name=>name.replace(/~/g,"~0").replace(/\//g,"~1");
 const schemaErrors=validate=>validate.errors.slice(0,100).map(error=>issue('SCHEMA_INVALID',error.instancePath,error.keyword));
+const defaultExtensionBytes=16*1024;
+const exhibitionExtensionBudgets=new Map([
+  ['org.exhibitos.studio/light-details',{rows:'lights',count:160,kib:96}],
+  ['org.exhibitos.studio/light-attachments',{rows:'lights',count:160,kib:48}],
+  ['org.exhibitos.studio/installation',{rows:'placements',count:128,kib:64}],
+]);
+
+function exhibitionExtensionBytes(name,value){
+  const budget=exhibitionExtensionBudgets.get(name);
+  if(!budget||value===null||typeof value!=='object'||Array.isArray(value)||
+    !Object.hasOwn(value,'version')||value.version!==1||Object.keys(value).length!==2||
+    !Object.hasOwn(value,budget.rows)||!Array.isArray(value[budget.rows])||
+    value[budget.rows].length>budget.count)return defaultExtensionBytes;
+  return budget.kib*1024;
+}
 
 // Bound JSON before schema recursion/hashing; reject values JSON.stringify would silently alter.
 function jsonErrors(value) {
@@ -165,7 +180,13 @@ export function validateExhibition(revision,{publicationTime,archiveProfile}={})
     script.actions.forEach((action,j)=>{const targetMap={ 'set-light-intensity':maps.lights,'show-annotation':maps.annotations,'play-audio':maps.audioZones}[action.type];if(!targetMap.has(key(action.targetId)))errors.push(issue('SCRIPT_ACTION_REFERENCE',`${path}/actions/${j}/targetId`,'Typed target must resolve'));if((action.type==='set-light-intensity')!==(action.value!==undefined))errors.push(issue('SCRIPT_ACTION_VALUE',`${path}/actions/${j}`,'Only light intensity actions require a value'));});
   });
   if(revision.scripts.reduce((sum,script)=>sum+script.actions.length,0)>1024)errors.push(issue('SCRIPT_ACTION_LIMIT','/scripts','Maximum 1024 stored actions per exhibition'));
-  for(const [path,extensions]of [['/extensions',revision.extensions],...revision.artworks.map((artwork,i)=>[`/artworks/${i}/extensions`,artwork.extensions])])if(extensions)for(const [name,value]of Object.entries(extensions))if(Buffer.byteLength(sortedJson(value))>16384)errors.push(issue('EXTENSION_LIMIT',path+'/'+pointer(name),'Each extension is at most 16KiB'));
+  for(const [path,extensions]of [['/extensions',revision.extensions],...revision.artworks.map((artwork,i)=>[`/artworks/${i}/extensions`,artwork.extensions])]){
+    for(const [name,value]of Object.entries(extensions??{})){
+      const limit=path==='/extensions'?exhibitionExtensionBytes(name,value):defaultExtensionBytes;
+      if(Buffer.byteLength(sortedJson(value))>limit)
+        errors.push(issue('EXTENSION_LIMIT',path+'/'+pointer(name),`Each extension is at most ${limit/1024}KiB`));
+    }
+  }
   errors.push(...validateSpatialProfile(revision).errors);
   return result(errors);
 }

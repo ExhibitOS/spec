@@ -49,6 +49,43 @@ const negatives=[
   ['extension size',r=>{r.extensions={'org.example/data':{text:'é'.repeat(9000)}};},'EXTENSION_LIMIT'],
 ];
 for(const [name,change,code]of negatives)test(`exhibition rejects ${name}`,()=>has(validateExhibition(mutate(change)),code));
+const studioExtensionCases=[
+  ['light-details','lights',96,110,160,i=>({
+    lightId:id(1000+i),fixture:'spot-can',aim:{kind:'placement-center'},
+    penumbra:.357812562113,range:12.357812562113,temperatureKelvin:4000,
+  })],
+  ['light-attachments','lights',48,110,160,i=>({
+    lightId:id(1000+i),surfaceId:id(2000+i%10),
+    anchor:[.2398181530849278,1.046145876984795],gap:.0224581461033381,
+  })],
+  ['installation','placements',64,100,128,i=>({
+    placementId:id(3000+i),frame:{kind:'flat',borderWidth:.04,thickness:.02,depth:0,gap:0,
+      matWidth:0,matColor:'#ffffff',material:{preset:'wood',color:'#794f2d',roughness:.65,metalness:0}},
+  })],
+];
+for(const [suffix,key,limit,rows,maxRows,makeRow]of studioExtensionCases){
+  test(`top-level Studio ${suffix} uses its own envelope without changing lifecycle or artwork defaults`,()=>{
+    const namespace='org.exhibitos.studio/'+suffix;
+    const value={version:1,[key]:Array.from({length:rows},(_,i)=>makeRow(i))};
+    assert.ok(Buffer.byteLength(JSON.stringify(value))>16*1024);
+    const exhibition=mutate(r=>{r.extensions={...r.extensions,[namespace]:value};});
+    assert.deepEqual(validateExhibition(exhibition),{valid:true,errors:[]});
+    assert.deepEqual(validateLifecycle({...draft,candidate:exhibition}),{valid:true,errors:[]});
+    for(const bad of [
+      {...value,version:2}, {...value,extra:true},
+      {...value,[key]:Array.from({length:maxRows+1},(_,i)=>makeRow(i))},
+      {...value,[key]:Array.from({length:rows},()=>({payload:'é'.repeat(1024)}))},
+    ])has(validateExhibition(mutate(r=>{r.extensions={[namespace]:bad};})),'EXTENSION_LIMIT');
+    const atLimit={version:1,[key]:Array.from({length:limit},()=>('x'.repeat(1021)))};
+    const excess=Buffer.byteLength(JSON.stringify(atLimit))-limit*1024;
+    atLimit[key][0]=atLimit[key][0].slice(excess);
+    assert.equal(Buffer.byteLength(JSON.stringify(atLimit)),limit*1024);
+    assert.equal(validateExhibition(mutate(r=>{r.extensions={[namespace]:atLimit};})).valid,true);
+    atLimit[key][0]+='x';
+    has(validateExhibition(mutate(r=>{r.extensions={[namespace]:atLimit};})),'EXTENSION_LIMIT');
+    has(validateExhibition(mutate(r=>{r.artworks[0].extensions={[namespace]:value};})),'EXTENSION_LIMIT');
+  });
+}
 test('reference revision allows one artwork in multiple independently identified placements',async()=>{
   assert.equal(reference.placements[0].artworkRevisionId,reference.placements[1].artworkRevisionId);
   assert.notEqual(reference.placements[0].id,reference.placements[1].id);
