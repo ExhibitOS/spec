@@ -145,8 +145,25 @@ no extra properties and plain objects with enumerable string-keyed data properti
 are accepted. Cycles, accessors, symbols, sparse arrays and exotic prototypes are
 rejected. Input is capped at1MiB, JSON depth32,100000 traversed nodes and16384 code
 units per string; errors are capped100. Namespaced extensions preserve unknown
-objects but are each capped16KiB, including embedded Artwork extensions. Core
-objects reject unknown properties. Consumers must escape all text for display.
+objects within 16 KiB each. That default also applies to every embedded Artwork
+extension.
+
+Starting with validator package draft.41, three top-level Exhibition extensions
+have separate limits for large ordinary exhibitions:
+
+| Version 1 extension | Maximum rows for the larger envelope | UTF-8 canonical JSON limit |
+| --- | ---: | ---: |
+| `org.exhibitos.studio/light-details` | 160 lights | 96 KiB |
+| `org.exhibitos.studio/light-attachments` | 160 lights | 48 KiB |
+| `org.exhibitos.studio/installation` | 128 placements | 64 KiB |
+
+Each larger envelope requires an object containing exactly `version: 1` and
+the indicated array. The size policy leaves validation of the typed bindings
+to their existing consumer. The 1 MiB document and JSON safety limits still
+apply. Wire versions and revision hashing are unchanged. An older validator
+can reject a document using more than 16 KiB in one of these extensions.
+
+Core objects reject unknown properties. Consumers must escape all text for display.
 
 ## Reserved audio, annotations and scripts
 
